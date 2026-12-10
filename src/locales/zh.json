@@ -1,6 +1,7 @@
 {
   "appTitle": "Markdown 待办事项",
   "appName": "mdtd",
+  "loadingTasks": "正在载入任务...",
   "noTasks": "没有任务。按 'a' 添加一个。",
   "addTaskPrompt": "添加任务: {inputValue}",
   "editTaskPrompt": "编辑任务: {inputValue}",
@@ -14,6 +15,10 @@
   "messageTaskPromoted": "任务已提升层级",
   "messageTaskDemoted": "任务已降低层级",
   "messageSaveFailed": "保存失败：{error}",
-  "controlsList": "(a)添加 | (e)编辑 | (space)切换完成 | (d)删除 | (j/k)选择 | (shift+j/k)移动 | (h/l)缩进 | (q)退出",
-  "controlsAdd": "输入任务内容后按 Enter 保存"
+  "messageUndone": "已撤销",
+  "messageRedone": "已重做",
+  "messageNothingToUndo": "没有可撤销的操作",
+  "messageNothingToRedo": "没有可重做的操作",
+  "controlsList": "(a)添加  (e)编辑  (space)完成  (d)删除  (u)撤销  (^r)重做\n(j/k)选择  (J/K)移动  (h/l)缩进  (q)退出",
+  "controlsAdd": "输入任务内容后按 Enter 保存，Esc 取消"
 }

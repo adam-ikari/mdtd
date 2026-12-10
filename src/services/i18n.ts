@@ -5,8 +5,8 @@ import zhTranslations from '@/locales/zh.json' with { type: 'json' };
 export type TKey = keyof typeof enTranslations;
 
 const translationsMap = {
-	en: enTranslations,
-	zh: zhTranslations
+  en: enTranslations,
+  zh: zhTranslations
 };
 
 let translations: Record<string, string> = translationsMap.en;
@@ -17,7 +17,7 @@ let translations: Record<string, string> = translationsMap.en;
  * @param lang The language code (e.g., 'en', 'zh').
  */
 export function loadTranslations(lang: string): void {
-	translations = translationsMap[lang as keyof typeof translationsMap] || translationsMap.en;
+  translations = translationsMap[lang as keyof typeof translationsMap] || translationsMap.en;
 }
 
 /**
@@ -27,9 +27,9 @@ export function loadTranslations(lang: string): void {
  * @returns The translated and formatted string.
  */
 export function t(key: TKey, params: Record<string, string> = {}): string {
-	let text: string = translations[key] ?? key;
-	for (const [param, value] of Object.entries(params)) {
-		text = text.split(`{${param}}`).join(value);
-	}
-	return text;
+  let text: string = translations[key] ?? key;
+  for (const [param, value] of Object.entries(params)) {
+    text = text.split(`{${param}}`).join(value);
+  }
+  return text;
 }

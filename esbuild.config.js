@@ -30,7 +30,7 @@ const config = {
   target: 'node16',
   outfile: 'dist/cli.js',
   format: 'esm',
-  external: ['react', 'ink', 'zustand', 'chalk', 'meow'],
+  external: ['react', 'ink', '@inkjs/ui', 'zustand', 'chalk', 'meow'],
   plugins: [babelPlugin],
   minify: process.env.NODE_ENV === 'production',
   minifyIdentifiers: process.env.NODE_ENV === 'production',

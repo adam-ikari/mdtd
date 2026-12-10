@@ -2,7 +2,7 @@
 slug: stack
 title: Tech stack
 role: tech-stack choices
-updated: "2026-12-10T10:25:50"
+updated: "2026-12-10T10:52:20"
 ---
 
 # Tech stack
@@ -13,6 +13,7 @@ updated: "2026-12-10T10:25:50"
 |---|---|---|---|
 | 运行时 | Node / Bun | Node >= 20.10 | 发布为 npm CLI，只用标准 API |
 | 终端 UI | Ink / blessed / raw ANSI | Ink + React 19 | 组件化渲染，useInput 处理按键 |
+| UI 组件 | 手写 Ink 组件 / @inkjs/ui | @inkjs/ui 2.x | TextInput、Spinner、StatusMessage、Badge、Alert 直接用现成组件；任务树和布局仍自定义 |
 | 状态 | React state / Zustand / Redux | Zustand | 单一 store，动作集中，依赖小 |
 | 存储 | Markdown / SQLite / JSON | Markdown + YAML front matter | 人可读，git 友好，可手改 |
 | 构建 | esbuild + Babel / tsc / tsup | esbuild + Babel | 打包单文件，Babel 处理 TSX |
@@ -25,6 +26,7 @@ updated: "2026-12-10T10:25:50"
 ```mermaid
 graph LR
   D[mdtd] --> UI[Ink + React]
+  UI --> UIKIT[@inkjs/ui]
   D --> STATE[Zustand]
   D --> DATA[Markdown files]
   D --> BUILD[esbuild + Babel + tsc]
@@ -34,5 +36,6 @@ graph LR
 
 ## Open items
 
-- 任务行的 React key 仍用数组下标，重排时组件身份不稳定。
-- 写盘失败只提示，不回滚内存状态。
+- 任务行的 React key 已改为内存 id；历史与回滚已实现。
+- 写盘失败只提示并回滚内存，不做跨进程冲突检测。
+- 任务层级仍由位置推导，移动必须整块进行。

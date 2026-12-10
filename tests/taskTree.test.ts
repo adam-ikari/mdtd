@@ -4,7 +4,12 @@ import { TaskTreeUtils } from '../src/services/taskTree.ts';
 import type { TaskWithLevel } from '../src/services/taskTree.ts';
 
 function tasks(...spec: Array<[string, number]>): TaskWithLevel[] {
-  return spec.map(([label, level]) => ({ label, completed: false, level }));
+  return spec.map(([label, level], index) => ({
+    id: `t${index}`,
+    label,
+    completed: false,
+    level,
+  }));
 }
 
 function show(list: TaskWithLevel[]): string {
@@ -89,4 +94,13 @@ test('siblings are matched at the same level, not by nearest index', () => {
   assert.equal(TaskTreeUtils.getPreviousSiblingIndex(list, 4), -1);
   assert.equal(TaskTreeUtils.getNextSiblingIndex(list, 1), 2);
   assert.equal(TaskTreeUtils.getTaskBlockEnd(list, 0), 2);
+});
+
+test('moving a block keeps every task id', () => {
+  const before = tasks(['A', 0], ['a', 1], ['B', 0]);
+
+  const result = TaskTreeUtils.moveTask(before, 2, 'up');
+
+  assert.ok(result);
+  assert.deepEqual(result.tasks.map(task => task.id), ['t2', 't0', 't1']);
 });

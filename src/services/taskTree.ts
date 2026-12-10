@@ -1,6 +1,20 @@
 import type { Task } from "./fileManager.ts";
 
-export type TaskWithLevel = Task;
+export interface TaskWithLevel extends Task {
+  /** In-memory identity for React keys and history. Never written to disk. */
+  id: string;
+}
+
+let nextTaskId = 0;
+
+export function createTaskId(): string {
+  nextTaskId += 1;
+  return `task-${nextTaskId}`;
+}
+
+export function assignTaskIds(tasks: Task[]): TaskWithLevel[] {
+  return tasks.map(task => ({ ...task, id: createTaskId() }));
+}
 
 /**
  * 任务树操作工具类
