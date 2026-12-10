@@ -1,6 +1,7 @@
 {
   "appTitle": "Markdown TODO",
   "appName": "mdtd",
+  "loadingTasks": "Loading tasks...",
   "noTasks": "No tasks. Press 'a' to add one.",
   "addTaskPrompt": "Add Task: {inputValue}",
   "editTaskPrompt": "Edit Task: {inputValue}",
@@ -13,6 +14,11 @@
   "messageCannotMove": "Cannot move task to this position",
   "messageTaskPromoted": "Task promoted",
   "messageTaskDemoted": "Task demoted",
-  "controlsList": "(a)dd | (e)dit | (space) Toggle Done | (d)elete | (j/k)select | (shift+j/k)move | (h/l)indent | (q)uit",
-  "controlsAdd": "Type task and press Enter to save"
+  "messageSaveFailed": "Could not save tasks: {error}",
+  "messageUndone": "Undid last change",
+  "messageRedone": "Redid last change",
+  "messageNothingToUndo": "Nothing to undo",
+  "messageNothingToRedo": "Nothing to redo",
+  "controlsList": "(a)dd  (e)dit  (space)done  (d)elete  (u)ndo  (^r)redo\n(j/k)select  (J/K)move  (h/l)indent  (q)uit",
+  "controlsAdd": "Type task and press Enter to save, Esc to cancel"
 }

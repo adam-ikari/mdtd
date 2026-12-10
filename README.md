@@ -1,11 +1,17 @@
 # mdtd
 
-A beautiful terminal UI todo app built with Ink and React
+A minimalist terminal UI todo app built with Ink and React
 
 ## Installation
 
 ```bash
 npm install -g mdtd
+```
+
+Or use Bun:
+
+```bash
+bun add -g mdtd
 ```
 
 Or use npx to run it directly:
@@ -14,18 +20,57 @@ Or use npx to run it directly:
 npx mdtd
 ```
 
+Or use bunx to run it directly:
+
+```bash
+bunx mdtd
+```
+
 ## Usage
 
-After installation, run:
+Run without arguments to create/open `todo.md`:
 
 ```bash
 mdtd
 ```
 
-or
+Or specify a custom file:
 
 ```bash
 mdtd filename.md
+```
+
+## Features
+
+- **Minimalist Design**: Clean, simple interface focused on productivity
+- **Pure Markdown**: Tasks stored in standard Markdown format for maximum compatibility
+- **Task Hierarchy**: Support for nested tasks
+- **Keyboard-First**: Vim-style navigation for efficient task management
+- **Multi-language Support**: English and Chinese interface
+- **Git-Friendly**: Plain text files work perfectly with version control
+
+## Controls
+
+- `j/k` or `↑/↓` - Navigate tasks
+- `a` - Add new task
+- `e` - Edit selected task
+- `Space` - Toggle task completion
+- `d` - Delete selected task
+- `Shift+j/k` - Move task up/down
+- `h/l` - Decrease/Increase task level
+- `q` - Quit
+
+## Markdown Format
+
+Tasks are stored in standard Markdown checkbox format:
+
+```markdown
+# Tasks
+
+- [ ] Parent task
+  - [ ] Child task
+    - [ ] Sub-child task
+- [x] Completed task
 ```
 
 ## Development
@@ -34,27 +79,29 @@ mdtd filename.md
 2. Install dependencies:
 
    ```bash
-   npm install
+   yarn install
    ```
 
 3. Build the project:
 
    ```bash
-   npm run build
+   yarn build
    ```
 
 4. Run the app:
 
    ```bash
-   npm start
+   yarn start
    ```
 
-## Features
+5. Run the checks:
 
-- Interactive terminal interface
-- Add, complete and delete tasks
-- Persistent storage
-- Multi-language support
+   ```bash
+   yarn typecheck
+   yarn test
+   ```
+
+   `npm test` uses Node's built-in test runner with TypeScript type stripping, so it needs Node 22.18 or newer.
 
 ## Contributing
 

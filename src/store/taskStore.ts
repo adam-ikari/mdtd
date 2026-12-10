@@ -1,9 +1,21 @@
 import { create } from "zustand";
-import { Task, readTasks, writeTasks } from "@/services/fileManager.ts";
-import { TaskTreeUtils, TaskWithLevel } from "@/services/taskTree.ts";
-import { loadTranslations as i18nLoad, t, TKey } from "@/services/i18n.ts";
+import { readTasks, writeTasks } from "@/services/fileManager.ts";
+import {
+  TaskTreeUtils,
+  TaskWithLevel,
+  assignTaskIds,
+  createTaskId,
+} from "@/services/taskTree.ts";
+import { loadTranslations as i18nLoad, t } from "@/services/i18n.ts";
+import { record, redo as redoHistory, undo as undoHistory } from "@/services/history.ts";
 
 type Mode = "list" | "add" | "edit" | "error" | "loading";
+type MessageType = "info" | "error";
+
+interface TaskSnapshot {
+  tasks: TaskWithLevel[];
+  selected: number;
+}
 
 interface TaskState {
   // State
@@ -12,8 +24,11 @@ interface TaskState {
   mode: Mode;
   inputValue: string;
   message: string | null;
+  messageType: MessageType;
   lang: string;
   filePath: string;
+  past: TaskSnapshot[];
+  future: TaskSnapshot[];
 
   // Actions
   init: (lang: string, filePath?: string) => Promise<void>;
@@ -27,9 +42,97 @@ interface TaskState {
   addTask: () => void;
   toggleTask: () => void;
   deleteTask: () => void;
-  editTask: (newLabel: string) => void;
   promoteTask: () => void;
   demoteTask: () => void;
+  undo: () => void;
+  redo: () => void;
+}
+
+type SetState = (partial: Partial<TaskState>) => void;
+
+interface ChangeResult {
+  kind: "change";
+  tasks: TaskWithLevel[];
+  selected?: number;
+  message?: string;
+  ui?: Partial<TaskState>;
+}
+
+interface MessageResult {
+  kind: "message";
+  message: string;
+}
+
+interface UiResult {
+  kind: "ui";
+  ui: Partial<TaskState>;
+}
+
+type MutationResult = ChangeResult | MessageResult | UiResult;
+
+// Mutations run one at a time: each one writes to disk before the next starts,
+// so a failed write can be rolled back without a later write resurrecting it.
+let mutationQueue: Promise<void> = Promise.resolve();
+
+function enqueue(operation: () => Promise<void>): void {
+  mutationQueue = mutationQueue.then(operation, operation);
+}
+
+function errorMessage(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  return t("messageSaveFailed", { error: detail });
+}
+
+function runMutation(
+  set: SetState,
+  get: () => TaskState,
+  compute: (state: TaskState) => MutationResult | null,
+): void {
+  enqueue(async () => {
+    const state = get();
+    const result = compute(state);
+    if (!result) return;
+
+    if (result.kind === "message") {
+      set({ message: result.message, messageType: "info" });
+      return;
+    }
+
+    if (result.kind === "ui") {
+      set(result.ui);
+      return;
+    }
+
+    const snapshot: TaskSnapshot = { tasks: state.tasks, selected: state.selected };
+    const history = record({ past: state.past, future: state.future }, snapshot);
+    // Every tree change is checked here: levels are repaired and parent
+    // completion is recomputed while untouched tasks keep their object
+    // identity, so memoized rows only re-render where the tree changed.
+    const tasks = TaskTreeUtils.recomputeCompleted(TaskTreeUtils.normalizeLevels(result.tasks));
+
+    set({
+      ...result.ui,
+      tasks,
+      selected: result.selected ?? state.selected,
+      past: history.past,
+      future: history.future,
+      message: result.message ?? null,
+      messageType: "info",
+    });
+
+    try {
+      await writeTasks(tasks, state.filePath);
+    } catch (error) {
+      set({
+        tasks: snapshot.tasks,
+        selected: snapshot.selected,
+        past: state.past,
+        future: state.future,
+        message: errorMessage(error),
+        messageType: "error",
+      });
+    }
+  });
 }
 
 export const useTaskStore = create<TaskState>((set, get) => ({
@@ -39,8 +142,11 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   mode: "loading",
   inputValue: "",
   message: null,
+  messageType: "info",
   lang: "en",
   filePath: "todo.md",
+  past: [],
+  future: [],
 
   // --- ACTIONS ---
 
@@ -50,8 +156,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   init: async (lang: string, filePath = "todo.md") => {
     try {
       await i18nLoad(lang);
-      const tasks = await readTasks(filePath);
-      set({ lang, tasks, mode: "list", filePath });
+      const tasks = TaskTreeUtils.recomputeCompleted(assignTaskIds(await readTasks(filePath)));
+      set({ lang, tasks, mode: "list", filePath, past: [], future: [] });
     } catch (err: any) {
       set({ mode: "error", message: err.message });
     }
@@ -77,165 +183,170 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     set({ selected: newSelected });
   },
 
-  moveTaskUp: () => {
-    const { tasks, selected, filePath } = get();
-    if (selected <= 0 || tasks.length <= 1) return;
+  moveTaskUp: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected]) return null;
+      const result = TaskTreeUtils.moveTask(state.tasks, state.selected, "up");
+      if (!result) return { kind: "message", message: t("messageCannotMove") };
+      return { kind: "change", tasks: result.tasks, selected: result.selected };
+    }),
 
-    // 检查是否可以向上移动
-    const targetIndex = Math.max(0, selected - 1);
-    if (!TaskTreeUtils.canMoveTaskToPosition(tasks, selected, targetIndex)) {
-      set({ message: t("messageCannotMove") });
-      return;
-    }
+  moveTaskDown: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected]) return null;
+      const result = TaskTreeUtils.moveTask(state.tasks, state.selected, "down");
+      if (!result) return { kind: "message", message: t("messageCannotMove") };
+      return { kind: "change", tasks: result.tasks, selected: result.selected };
+    }),
 
-    // 移动任务及其子任务
-    const newTasks = TaskTreeUtils.moveTaskWithChildren(tasks, selected, targetIndex);
-    
-    // 更新选中位置
-    const newSelected = Math.max(0, selected - 1);
-    
-    set({
-      tasks: newTasks,
-      selected: newSelected,
-    });
-    writeTasks(newTasks, filePath);
-  },
+  addTask: () =>
+    runMutation(set, get, state => {
+      if (!state.inputValue) {
+        return { kind: "ui", ui: { inputValue: "", mode: "list" } };
+      }
 
-  moveTaskDown: () => {
-    const { tasks, selected, filePath } = get();
-    if (selected >= tasks.length - 1 || tasks.length <= 1) return;
-
-    // 获取任务及其子任务的数量
-    const childIndices = TaskTreeUtils.getChildTaskIndices(tasks, selected);
-    const totalTasksToMove = childIndices.length + 1;
-    
-    // 检查是否可以向下移动
-    const targetIndex = Math.min(tasks.length - totalTasksToMove, selected + totalTasksToMove);
-    if (!TaskTreeUtils.canMoveTaskToPosition(tasks, selected, targetIndex)) {
-      set({ message: t("messageCannotMove") });
-      return;
-    }
-
-    // 移动任务及其子任务
-    const newTasks = TaskTreeUtils.moveTaskWithChildren(tasks, selected, targetIndex);
-    
-    // 更新选中位置
-    const newSelected = Math.min(tasks.length - 1, selected + 1);
-    
-    set({
-      tasks: newTasks,
-      selected: newSelected,
-    });
-    writeTasks(newTasks, filePath);
-  },
-
-  addTask: () => {
-    const { inputValue, tasks, mode, selected } = get();
-    if (inputValue) {
-      let newTasks;
-      let messageKey;
-
-      if (mode === "edit") {
-        newTasks = tasks.map((task, i) =>
-          i === selected ? { ...task, label: inputValue } : task
+      if (state.mode === "edit") {
+        const tasks = state.tasks.map((task, i) =>
+          i === state.selected ? { ...task, label: state.inputValue } : task,
         );
-        messageKey = "messageEdited";
-      } else {
-        newTasks = [...tasks, { label: inputValue, completed: false, level: 0 }];
-        messageKey = "messageAdded";
+        return {
+          kind: "change",
+          tasks,
+          message: t("messageEdited", { task: state.inputValue }),
+          ui: { inputValue: "", mode: "list" },
+        };
+      }
+
+      const selectedTask = state.tasks[state.selected];
+      const newTask: TaskWithLevel = {
+        id: createTaskId(),
+        label: state.inputValue,
+        completed: false,
+        level: selectedTask?.level ?? 0,
+      };
+      const inserted = TaskTreeUtils.insertSiblingAfter(state.tasks, state.selected, newTask);
+
+      return {
+        kind: "change",
+        tasks: inserted.tasks,
+        selected: inserted.selected,
+        message: t("messageAdded", { task: state.inputValue }),
+        ui: { inputValue: "", mode: "list" },
+      };
+    }),
+
+  toggleTask: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected]) return null;
+      const tasks = TaskTreeUtils.toggleTaskWithParentChildSync(state.tasks, state.selected);
+      return {
+        kind: "change",
+        tasks,
+        message: t("messageToggled", { task: tasks[state.selected].label }),
+      };
+    }),
+
+  deleteTask: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected]) return null;
+      const taskToDelete = state.tasks[state.selected];
+      const tasks = TaskTreeUtils.deleteTaskWithChildren(state.tasks, state.selected);
+      const selected =
+        state.selected >= tasks.length && tasks.length > 0 ? tasks.length - 1 : state.selected;
+
+      return {
+        kind: "change",
+        tasks,
+        selected,
+        message: t("messageDeleted", { task: taskToDelete.label }),
+      };
+    }),
+
+  promoteTask: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected] || !TaskTreeUtils.canPromoteTask(state.tasks, state.selected)) {
+        return { kind: "message", message: t("messageCannotPromote") };
+      }
+
+      const newLevel = TaskTreeUtils.calculateNewTaskLevel(state.tasks, state.selected, "up");
+      const tasks = TaskTreeUtils.adjustTaskLevel(state.tasks, state.selected, newLevel);
+      return { kind: "change", tasks, message: t("messageTaskPromoted") };
+    }),
+
+  demoteTask: () =>
+    runMutation(set, get, state => {
+      if (!state.tasks[state.selected] || !TaskTreeUtils.canDemoteTask(state.tasks, state.selected)) {
+        return { kind: "message", message: t("messageCannotDemote") };
+      }
+
+      const newLevel = TaskTreeUtils.calculateNewTaskLevel(state.tasks, state.selected, "down");
+      const tasks = TaskTreeUtils.adjustTaskLevel(state.tasks, state.selected, newLevel);
+      return { kind: "change", tasks, message: t("messageTaskDemoted") };
+    }),
+
+  undo: () => {
+    enqueue(async () => {
+      const state = get();
+      const current: TaskSnapshot = { tasks: state.tasks, selected: state.selected };
+      const result = undoHistory({ past: state.past, future: state.future }, current);
+      if (!result) {
+        set({ message: t("messageNothingToUndo"), messageType: "info" });
+        return;
       }
 
       set({
-        tasks: newTasks,
-        message: t(messageKey as TKey, { task: inputValue }),
+        tasks: result.restored.tasks,
+        selected: result.restored.selected,
+        past: result.history.past,
+        future: result.history.future,
       });
-      writeTasks(newTasks, get().filePath);
-    }
-    set({ inputValue: "", mode: "list" });
-  },
 
-  toggleTask: () => {
-    const { tasks, selected } = get();
-    if (tasks[selected]) {
-      // 使用任务树工具类切换任务状态
-      const newTasks = TaskTreeUtils.toggleTaskWithParentChildSync(tasks, selected);
-      
-      const task = newTasks[selected];
-      set({
-        tasks: newTasks,
-        message: t("messageToggled", { task: task.label }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
-  },
-
-  deleteTask: () => {
-    const { tasks, selected } = get();
-    if (tasks[selected]) {
-      const taskToDelete = tasks[selected];
-      
-      // 使用任务树工具类删除任务及其子任务
-      const newTasks = TaskTreeUtils.deleteTaskWithChildren(tasks, selected);
-      
-      const newSelected =
-        selected >= newTasks.length && newTasks.length > 0
-          ? newTasks.length - 1
-          : selected;
-
-      set({
-        tasks: newTasks,
-        selected: newSelected,
-        message: t("messageDeleted", { task: taskToDelete.label }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
-  },
-
-  editTask: (newLabel: string) => {
-    const { tasks, selected } = get();
-    if (tasks[selected] && newLabel) {
-      const newTasks = tasks.map((task, i) =>
-        i === selected ? { ...task, label: newLabel } : task
-      );
-      set({
-        tasks: newTasks,
-        message: t("messageEdited", { task: newLabel }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
-  },
-
-  promoteTask: () => {
-    const { tasks, selected, filePath } = get();
-    if (!TaskTreeUtils.canPromoteTask(tasks, selected)) {
-      set({ message: t("messageCannotPromote") });
-      return;
-    }
-
-    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, 'up');
-    const newTasks = TaskTreeUtils.adjustTaskLevel(tasks, selected, newLevel);
-    
-    set({
-      tasks: newTasks,
-      message: t("messageTaskPromoted"),
+      try {
+        await writeTasks(result.restored.tasks, state.filePath);
+        set({ message: t("messageUndone"), messageType: "info" });
+      } catch (error) {
+        set({
+          tasks: state.tasks,
+          selected: state.selected,
+          past: state.past,
+          future: state.future,
+          message: errorMessage(error),
+          messageType: "error",
+        });
+      }
     });
-    writeTasks(newTasks, filePath);
   },
 
-  demoteTask: () => {
-    const { tasks, selected, filePath } = get();
-    if (!TaskTreeUtils.canDemoteTask(tasks, selected)) {
-      set({ message: t("messageCannotDemote") });
-      return;
-    }
+  redo: () => {
+    enqueue(async () => {
+      const state = get();
+      const current: TaskSnapshot = { tasks: state.tasks, selected: state.selected };
+      const result = redoHistory({ past: state.past, future: state.future }, current);
+      if (!result) {
+        set({ message: t("messageNothingToRedo"), messageType: "info" });
+        return;
+      }
 
-    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, 'down');
-    const newTasks = TaskTreeUtils.adjustTaskLevel(tasks, selected, newLevel);
-    
-    set({
-      tasks: newTasks,
-      message: t("messageTaskDemoted"),
+      set({
+        tasks: result.restored.tasks,
+        selected: result.restored.selected,
+        past: result.history.past,
+        future: result.history.future,
+      });
+
+      try {
+        await writeTasks(result.restored.tasks, state.filePath);
+        set({ message: t("messageRedone"), messageType: "info" });
+      } catch (error) {
+        set({
+          tasks: state.tasks,
+          selected: state.selected,
+          past: state.past,
+          future: state.future,
+          message: errorMessage(error),
+          messageType: "error",
+        });
+      }
     });
-    writeTasks(newTasks, filePath);
   },
 }));

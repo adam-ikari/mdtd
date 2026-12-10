@@ -1,15 +1,20 @@
 import React from "react";
-import { Text, Box, Newline, useInput, useApp } from "ink";
+import { Text, Box, Newline, useInput, useApp, useStdout } from "ink";
+import { Alert, Spinner, StatusMessage as InkStatusMessage } from "@inkjs/ui";
 import { useTaskStore } from "@/store/taskStore.ts";
-import { Task, writeTasks } from "@/services/fileManager.ts";
-import InputBox from "@/components/InputBox.tsx";
 import { t } from "@/services/i18n.ts";
+import Header from "@/components/Header.tsx";
+import TaskList from "@/components/TaskList.tsx";
+import TaskComposer from "@/components/TaskComposer.tsx";
+import Controls from "@/components/Controls.tsx";
 
 export default function App() {
   const { exit } = useApp();
+  const { stdout } = useStdout();
   const {
     mode,
     message,
+    messageType,
     tasks,
     selected,
     inputValue,
@@ -25,18 +30,29 @@ export default function App() {
     deleteTask,
     promoteTask,
     demoteTask,
+    undo,
+    redo,
   } = useTaskStore();
+
+  const columns = stdout?.columns || 80;
+  const rows = stdout?.rows || 24;
+  const completedCount = tasks.filter(task => task.completed).length;
+  const chromeRows = 12 + (mode === "add" || mode === "edit" ? 2 : 0) + (message ? 2 : 0);
+  const maxVisible = Math.max(3, rows - chromeRows);
 
   useInput((input, key) => {
     if (message) clearMessage();
 
+    if (mode === "error") {
+      if (input === "q" || input === "Q") exit();
+      return;
+    }
+
     if (mode === "add" || mode === "edit") {
-      if (key.return) {
-        addTask();
-      } else if (key.backspace || key.delete) {
-        setInputValue(inputValue.slice(0, -1));
-      } else {
-        setInputValue(inputValue + input);
+      // TextInput handles typing, Enter and Backspace; only Esc is ours.
+      if (key.escape) {
+        setInputValue("");
+        setMode("list");
       }
       return;
     }
@@ -80,6 +96,14 @@ export default function App() {
               setMode("edit");
             }
             break;
+          case "u":
+          case "U":
+            undo();
+            break;
+          case "r":
+          case "R":
+            if (key.ctrl) redo();
+            break;
         }
       }
     }
@@ -87,70 +111,62 @@ export default function App() {
 
   if (mode === "loading") {
     return (
-      <Box flexDirection="column" padding={1}>
-        <Text color="blue" bold>{t("appTitle")}</Text>
+      <Box flexDirection="column" width={columns} height={rows} padding={1}>
+        <Text color="magenta" bold>{t("appTitle")}</Text>
         <Newline />
-        <Text color="gray">Loading tasks...</Text>
+        <Spinner label={t("loadingTasks")} />
       </Box>
     );
   }
 
   if (mode === "error") {
     return (
-      <Box flexDirection="column" padding={1}>
-        <Text color="red" bold>{t("appTitle")}</Text>
-        <Newline />
-        <Text color="red">{message}</Text>
+      <Box flexDirection="column" width={columns} height={rows} padding={1}>
+        <Alert variant="error" title={t("appTitle")}>
+          {message}
+        </Alert>
       </Box>
     );
   }
 
   return (
-    <Box flexDirection="column" padding={1}>
-      <Text color="blue" bold>{t("appTitle")}</Text>
-      <Newline />
-
-      {tasks.length === 0 && mode === "list" ? (
-        <Text color="gray" italic>{t("noTasks")}</Text>
-      ) : (
-        tasks.map((task: Task & { level?: number }, index: number) => (
-          <Box key={index} marginLeft={task.level || 0}>
-            <Text color={selected === index ? "cyan" : task.completed ? "gray" : "white"}>
-              {selected === index ? "▶ " : "  "}
-              [{task.completed ? "x" : " "}]{" "}
-              <Text strikethrough={task.completed}>
-                {task.label}
-              </Text>
-            </Text>
-          </Box>
-        ))
-      )}
+    <Box flexDirection="column" width={columns} height={rows} padding={1}>
+      <Header completed={completedCount} total={tasks.length} />
 
       <Newline />
+
+      <Box flexDirection="column" flexGrow={1}>
+        <TaskList
+          tasks={tasks}
+          selected={selected}
+          maxVisible={maxVisible}
+          columns={columns}
+        />
+      </Box>
 
       {(mode === "add" || mode === "edit") && (
-        <Box>
-          <Text color="green">
-            {mode === "add"
-              ? t("addTaskPrompt", { inputValue: "" })
-              : t("editTaskPrompt", { inputValue: "" })}
-          </Text>
-          <Newline />
-          <InputBox inputValue={inputValue} />
+        <Box marginTop={1}>
+          <TaskComposer
+            mode={mode}
+            inputValue={inputValue}
+            onChange={setInputValue}
+            onSubmit={value => {
+              setInputValue(value);
+              addTask();
+            }}
+          />
         </Box>
       )}
 
       {message && (
         <Box marginTop={1}>
-          <Text color="green">{message}</Text>
+          <InkStatusMessage variant={messageType === "error" ? "error" : "success"}>
+            {message}
+          </InkStatusMessage>
         </Box>
       )}
 
-      <Box marginTop={1} borderStyle="round" paddingX={1}>
-        <Text color="gray">
-          {mode === "list" ? t("controlsList") : t("controlsAdd")}
-        </Text>
-      </Box>
+      <Controls mode={mode} />
     </Box>
   );
 }

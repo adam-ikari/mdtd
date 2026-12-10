@@ -7,14 +7,14 @@ import { useTaskStore } from "@/store/taskStore.ts";
 
 const cli = meow(
   `
-	Usage
-	  $ mdtd [file]
+  Usage
+    $ mdtd [file]
 
-	Options
-		--lang  Language to use (e.g., 'en', 'zh')
+  Options
+    --lang  Language to use (e.g., 'en', 'zh')
 
-	Arguments
-		file    Path to the todo file (default: todo.md)
+  Arguments
+    file    Path to the todo file (default: todo.md)
 `,
   {
     importMeta: import.meta,
@@ -24,9 +24,6 @@ const cli = meow(
         default: "en",
       },
     },
-    input: {
-      default: ["todo.md"],
-    },
   }
 );
 
@@ -34,11 +31,14 @@ function Main() {
   const { init } = useTaskStore();
 
   useEffect(() => {
-    init(cli.flags.lang, cli.input[0]);
+    init(cli.flags.lang, cli.input[0] ?? "todo.md");
     process.stdout.write("\x1b[?1049h");
-    process.on("exit", () => {
-      process.stdout.write("\x1b[?1049l");
-    });
+
+    const leaveAlternateScreen = () => process.stdout.write("\x1b[?1049l");
+    process.on("exit", leaveAlternateScreen);
+    return () => {
+      process.off("exit", leaveAlternateScreen);
+    };
   }, [init]);
 
   return <App />;
