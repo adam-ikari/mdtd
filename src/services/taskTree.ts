@@ -275,49 +275,77 @@ export class TaskTreeUtils {
   }
 
   /**
-   * 更新父任务的完成状态
+   * 修复非法层级：首个任务为 0，最多比上一个任务深一级。
+   * 未变化的任务保持原对象引用，方便 React 只重渲染受影响的行。
    * @param tasks 任务列表
-   * @param parentIndex 父任务索引
-   * @returns 更新后的任务列表
+   * @returns 修复后的任务列表；全部合法时返回原数组
    */
-  static updateParentCompletedStatus(tasks: TaskWithLevel[], parentIndex: number): TaskWithLevel[] {
-    const directChildIndices = this.getDirectChildTaskIndices(tasks, parentIndex);
-    
-    // 如果没有子任务，直接返回
-    if (directChildIndices.length === 0) {
-      return tasks;
-    }
-    
-    // 检查所有子任务是否完成
-    const allChildrenCompleted = directChildIndices.every(index => tasks[index].completed);
-    
-    // 更新父任务的完成状态
-    const newTasks = [...tasks];
-    newTasks[parentIndex] = {
-      ...newTasks[parentIndex],
-      completed: allChildrenCompleted
-    };
-    
-    return newTasks;
+  static normalizeLevels(tasks: TaskWithLevel[]): TaskWithLevel[] {
+    let changed = false;
+    let previousLevel = -1;
+
+    const normalized = tasks.map(task => {
+      const level = previousLevel === -1 ? 0 : Math.max(0, Math.min(task.level, previousLevel + 1));
+      previousLevel = level;
+
+      if (level === task.level) {
+        return task;
+      }
+
+      changed = true;
+      return { ...task, level };
+    });
+
+    return changed ? normalized : tasks;
   }
 
   /**
-   * 递归更新所有父任务的完成状态
+   * 在指定任务块之后插入一个同级任务。
    * @param tasks 任务列表
-   * @param taskIndex 子任务索引
-   * @returns 更新后的任务列表
+   * @param taskIndex 当前任务索引；无效时追加到末尾
+   * @param newTask 新任务
+   * @returns 插入后的任务列表与新任务索引
    */
-  static updateAllParentCompletedStatus(tasks: TaskWithLevel[], taskIndex: number): TaskWithLevel[] {
-    let newTasks = [...tasks];
-    let parentIndex = this.getParentTaskIndex(newTasks, taskIndex);
-    
-    // 循环向上更新所有父任务
-    while (parentIndex !== -1) {
-      newTasks = this.updateParentCompletedStatus(newTasks, parentIndex);
-      parentIndex = this.getParentTaskIndex(newTasks, parentIndex);
+  static insertSiblingAfter(
+    tasks: TaskWithLevel[],
+    taskIndex: number,
+    newTask: TaskWithLevel
+  ): { tasks: TaskWithLevel[]; selected: number } {
+    if (taskIndex < 0 || !tasks[taskIndex]) {
+      return { tasks: [...tasks, newTask], selected: tasks.length };
     }
-    
-    return newTasks;
+
+    const insertAt = this.getTaskBlockEnd(tasks, taskIndex) + 1;
+    return {
+      tasks: [...tasks.slice(0, insertAt), newTask, ...tasks.slice(insertAt)],
+      selected: insertAt
+    };
+  }
+
+  /**
+   * 自底向上重算有子任务的任务完成状态。
+   * 未变化的任务保持原对象引用，方便 React 只重渲染受影响的行。
+   * @param tasks 任务列表
+   * @returns 修复后的任务列表；全部合法时返回原数组
+   */
+  static recomputeCompleted(tasks: TaskWithLevel[]): TaskWithLevel[] {
+    let changed = false;
+    const result = [...tasks];
+
+    // Children always come after their parent, so reverse order normalizes
+    // every subtree before its parent is evaluated.
+    for (let i = result.length - 1; i >= 0; i--) {
+      const directChildIndices = this.getDirectChildTaskIndices(result, i);
+      if (directChildIndices.length === 0) continue;
+
+      const completed = directChildIndices.every(index => result[index].completed);
+      if (completed !== result[i].completed) {
+        result[i] = { ...result[i], completed };
+        changed = true;
+      }
+    }
+
+    return changed ? result : tasks;
   }
 
   /**
@@ -360,8 +388,8 @@ export class TaskTreeUtils {
       });
     }
     
-    // 更新所有父任务的完成状态
-    newTasks = this.updateAllParentCompletedStatus(newTasks, taskIndex);
+    // 重算完成状态：先规整层级，再自底向上同步父子状态
+    newTasks = this.recomputeCompleted(newTasks);
     
     return newTasks;
   }

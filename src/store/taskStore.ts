@@ -105,10 +105,14 @@ function runMutation(
 
     const snapshot: TaskSnapshot = { tasks: state.tasks, selected: state.selected };
     const history = record({ past: state.past, future: state.future }, snapshot);
+    // Every tree change is checked here: levels are repaired and parent
+    // completion is recomputed while untouched tasks keep their object
+    // identity, so memoized rows only re-render where the tree changed.
+    const tasks = TaskTreeUtils.recomputeCompleted(TaskTreeUtils.normalizeLevels(result.tasks));
 
     set({
       ...result.ui,
-      tasks: result.tasks,
+      tasks,
       selected: result.selected ?? state.selected,
       past: history.past,
       future: history.future,
@@ -117,7 +121,7 @@ function runMutation(
     });
 
     try {
-      await writeTasks(result.tasks, state.filePath);
+      await writeTasks(tasks, state.filePath);
     } catch (error) {
       set({
         tasks: snapshot.tasks,
@@ -152,7 +156,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   init: async (lang: string, filePath = "todo.md") => {
     try {
       await i18nLoad(lang);
-      const tasks = assignTaskIds(await readTasks(filePath));
+      const tasks = TaskTreeUtils.recomputeCompleted(assignTaskIds(await readTasks(filePath)));
       set({ lang, tasks, mode: "list", filePath, past: [], future: [] });
     } catch (err: any) {
       set({ mode: "error", message: err.message });
@@ -201,15 +205,32 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         return { kind: "ui", ui: { inputValue: "", mode: "list" } };
       }
 
-      const isEdit = state.mode === "edit";
-      const tasks = isEdit
-        ? state.tasks.map((task, i) => (i === state.selected ? { ...task, label: state.inputValue } : task))
-        : [...state.tasks, { id: createTaskId(), label: state.inputValue, completed: false, level: 0 }];
+      if (state.mode === "edit") {
+        const tasks = state.tasks.map((task, i) =>
+          i === state.selected ? { ...task, label: state.inputValue } : task,
+        );
+        return {
+          kind: "change",
+          tasks,
+          message: t("messageEdited", { task: state.inputValue }),
+          ui: { inputValue: "", mode: "list" },
+        };
+      }
+
+      const selectedTask = state.tasks[state.selected];
+      const newTask: TaskWithLevel = {
+        id: createTaskId(),
+        label: state.inputValue,
+        completed: false,
+        level: selectedTask?.level ?? 0,
+      };
+      const inserted = TaskTreeUtils.insertSiblingAfter(state.tasks, state.selected, newTask);
 
       return {
         kind: "change",
-        tasks,
-        message: t(isEdit ? "messageEdited" : "messageAdded", { task: state.inputValue }),
+        tasks: inserted.tasks,
+        selected: inserted.selected,
+        message: t("messageAdded", { task: state.inputValue }),
         ui: { inputValue: "", mode: "list" },
       };
     }),

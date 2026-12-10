@@ -37,7 +37,8 @@ export default function App() {
   const columns = stdout?.columns || 80;
   const rows = stdout?.rows || 24;
   const completedCount = tasks.filter(task => task.completed).length;
-  const maxVisible = Math.max(5, rows - 10);
+  const chromeRows = 12 + (mode === "add" || mode === "edit" ? 2 : 0) + (message ? 2 : 0);
+  const maxVisible = Math.max(3, rows - chromeRows);
 
   useInput((input, key) => {
     if (message) clearMessage();
@@ -110,7 +111,7 @@ export default function App() {
 
   if (mode === "loading") {
     return (
-      <Box flexDirection="column" padding={1}>
+      <Box flexDirection="column" width={columns} height={rows} padding={1}>
         <Text color="magenta" bold>{t("appTitle")}</Text>
         <Newline />
         <Spinner label={t("loadingTasks")} />
@@ -120,7 +121,7 @@ export default function App() {
 
   if (mode === "error") {
     return (
-      <Box flexDirection="column" padding={1}>
+      <Box flexDirection="column" width={columns} height={rows} padding={1}>
         <Alert variant="error" title={t("appTitle")}>
           {message}
         </Alert>
@@ -129,30 +130,32 @@ export default function App() {
   }
 
   return (
-    <Box flexDirection="column" padding={1}>
+    <Box flexDirection="column" width={columns} height={rows} padding={1}>
       <Header completed={completedCount} total={tasks.length} />
 
       <Newline />
 
-      <TaskList
-        tasks={tasks}
-        selected={selected}
-        maxVisible={maxVisible}
-        columns={columns}
-      />
-
-      <Newline />
+      <Box flexDirection="column" flexGrow={1}>
+        <TaskList
+          tasks={tasks}
+          selected={selected}
+          maxVisible={maxVisible}
+          columns={columns}
+        />
+      </Box>
 
       {(mode === "add" || mode === "edit") && (
-        <TaskComposer
-          mode={mode}
-          inputValue={inputValue}
-          onChange={setInputValue}
-          onSubmit={value => {
-            setInputValue(value);
-            addTask();
-          }}
-        />
+        <Box marginTop={1}>
+          <TaskComposer
+            mode={mode}
+            inputValue={inputValue}
+            onChange={setInputValue}
+            onSubmit={value => {
+              setInputValue(value);
+              addTask();
+            }}
+          />
+        </Box>
       )}
 
       {message && (
