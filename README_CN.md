@@ -79,26 +79,29 @@ mdtd filename.md
 2. 安装依赖：
 
    ```bash
-   npm install
-   # 或
-   bun install
+   yarn install
    ```
 
 3. 构建项目：
 
    ```bash
-   npm run build
-   # 或
-   bun run build
+   yarn build
    ```
 
 4. 运行应用：
 
    ```bash
-   npm start
-   # 或开发模式（热重载）
-   bun run dev
+   yarn start
    ```
+
+5. 运行检查：
+
+   ```bash
+   yarn typecheck
+   yarn test
+   ```
+
+   `npm test` 使用 Node 内置测试运行器和 TypeScript 类型擦除，需要 Node 22.18 或更高版本。
 
 ## 贡献
 

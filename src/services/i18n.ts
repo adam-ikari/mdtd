@@ -1,23 +1,8 @@
 import enTranslations from '@/locales/en.json' with { type: 'json' };
 import zhTranslations from '@/locales/zh.json' with { type: 'json' };
 
-// Define a type for our translation keys for better type-safety
-export type TKey =
-	| 'appTitle'
-	| 'noTasks'
-	| 'addTaskPrompt'
-	| 'editTaskPrompt'
-	| 'messageAdded'
-	| 'messageEdited'
-	| 'messageToggled'
-	| 'messageDeleted'
-	| 'controlsList'
-	| 'controlsAdd'
-	| 'messageCannotPromote'
-	| 'messageCannotDemote'
-	| 'messageCannotMove'
-	| 'messageTaskPromoted'
-	| 'messageTaskDemoted';
+// Derive the key type from the English locale so the two cannot drift apart.
+export type TKey = keyof typeof enTranslations;
 
 const translationsMap = {
 	en: enTranslations,
@@ -42,9 +27,9 @@ export function loadTranslations(lang: string): void {
  * @returns The translated and formatted string.
  */
 export function t(key: TKey, params: Record<string, string> = {}): string {
-	let text = translations[key] || key;
+	let text: string = translations[key] ?? key;
 	for (const [param, value] of Object.entries(params)) {
-		text = text.replace(`{${param}}`, value);
+		text = text.split(`{${param}}`).join(value);
 	}
 	return text;
 }

@@ -13,6 +13,7 @@
   "messageCannotMove": "Cannot move task to this position",
   "messageTaskPromoted": "Task promoted",
   "messageTaskDemoted": "Task demoted",
+  "messageSaveFailed": "Could not save tasks: {error}",
   "controlsList": "(a)dd | (e)dit | (space) Toggle Done | (d)elete | (j/k)select | (shift+j/k)move | (h/l)indent | (q)uit",
   "controlsAdd": "Type task and press Enter to save"
 }

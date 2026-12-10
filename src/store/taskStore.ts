@@ -1,9 +1,10 @@
 import { create } from "zustand";
-import { Task, readTasks, writeTasks } from "@/services/fileManager.ts";
+import { readTasks, writeTasks } from "@/services/fileManager.ts";
 import { TaskTreeUtils, TaskWithLevel } from "@/services/taskTree.ts";
-import { loadTranslations as i18nLoad, t, TKey } from "@/services/i18n.ts";
+import { loadTranslations as i18nLoad, t } from "@/services/i18n.ts";
 
 type Mode = "list" | "add" | "edit" | "error" | "loading";
+type MessageType = "info" | "error";
 
 interface TaskState {
   // State
@@ -12,6 +13,7 @@ interface TaskState {
   mode: Mode;
   inputValue: string;
   message: string | null;
+  messageType: MessageType;
   lang: string;
   filePath: string;
 
@@ -27,9 +29,24 @@ interface TaskState {
   addTask: () => void;
   toggleTask: () => void;
   deleteTask: () => void;
-  editTask: (newLabel: string) => void;
   promoteTask: () => void;
   demoteTask: () => void;
+}
+
+type SetState = (partial: Partial<TaskState>) => void;
+
+// Serialize writes so a slow earlier save can never overwrite a newer one.
+let writeQueue: Promise<void> = Promise.resolve();
+
+function persist(set: SetState, get: () => TaskState, tasks: TaskWithLevel[]): void {
+  const filePath = get().filePath;
+  writeQueue = writeQueue
+    .catch(() => {})
+    .then(() => writeTasks(tasks, filePath))
+    .catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      set({ message: t("messageSaveFailed", { error: detail }), messageType: "error" });
+    });
 }
 
 export const useTaskStore = create<TaskState>((set, get) => ({
@@ -39,6 +56,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   mode: "loading",
   inputValue: "",
   message: null,
+  messageType: "info",
   lang: "en",
   filePath: "todo.md",
 
@@ -78,164 +96,111 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   },
 
   moveTaskUp: () => {
-    const { tasks, selected, filePath } = get();
-    if (selected <= 0 || tasks.length <= 1) return;
+    const { tasks, selected } = get();
+    if (!tasks[selected]) return;
 
-    // 检查是否可以向上移动
-    const targetIndex = Math.max(0, selected - 1);
-    if (!TaskTreeUtils.canMoveTaskToPosition(tasks, selected, targetIndex)) {
-      set({ message: t("messageCannotMove") });
+    const result = TaskTreeUtils.moveTask(tasks, selected, "up");
+    if (!result) {
+      set({ message: t("messageCannotMove"), messageType: "info" });
       return;
     }
 
-    // 移动任务及其子任务
-    const newTasks = TaskTreeUtils.moveTaskWithChildren(tasks, selected, targetIndex);
-    
-    // 更新选中位置
-    const newSelected = Math.max(0, selected - 1);
-    
-    set({
-      tasks: newTasks,
-      selected: newSelected,
-    });
-    writeTasks(newTasks, filePath);
+    set({ tasks: result.tasks, selected: result.selected });
+    persist(set, get, result.tasks);
   },
 
   moveTaskDown: () => {
-    const { tasks, selected, filePath } = get();
-    if (selected >= tasks.length - 1 || tasks.length <= 1) return;
+    const { tasks, selected } = get();
+    if (!tasks[selected]) return;
 
-    // 获取任务及其子任务的数量
-    const childIndices = TaskTreeUtils.getChildTaskIndices(tasks, selected);
-    const totalTasksToMove = childIndices.length + 1;
-    
-    // 检查是否可以向下移动
-    const targetIndex = Math.min(tasks.length - totalTasksToMove, selected + totalTasksToMove);
-    if (!TaskTreeUtils.canMoveTaskToPosition(tasks, selected, targetIndex)) {
-      set({ message: t("messageCannotMove") });
+    const result = TaskTreeUtils.moveTask(tasks, selected, "down");
+    if (!result) {
+      set({ message: t("messageCannotMove"), messageType: "info" });
       return;
     }
 
-    // 移动任务及其子任务
-    const newTasks = TaskTreeUtils.moveTaskWithChildren(tasks, selected, targetIndex);
-    
-    // 更新选中位置
-    const newSelected = Math.min(tasks.length - 1, selected + 1);
-    
-    set({
-      tasks: newTasks,
-      selected: newSelected,
-    });
-    writeTasks(newTasks, filePath);
+    set({ tasks: result.tasks, selected: result.selected });
+    persist(set, get, result.tasks);
   },
 
   addTask: () => {
     const { inputValue, tasks, mode, selected } = get();
-    if (inputValue) {
-      let newTasks;
-      let messageKey;
-
-      if (mode === "edit") {
-        newTasks = tasks.map((task, i) =>
-          i === selected ? { ...task, label: inputValue } : task
-        );
-        messageKey = "messageEdited";
-      } else {
-        newTasks = [...tasks, { label: inputValue, completed: false, level: 0 }];
-        messageKey = "messageAdded";
-      }
-
-      set({
-        tasks: newTasks,
-        message: t(messageKey as TKey, { task: inputValue }),
-      });
-      writeTasks(newTasks, get().filePath);
+    if (!inputValue) {
+      set({ inputValue: "", mode: "list" });
+      return;
     }
-    set({ inputValue: "", mode: "list" });
+
+    const isEdit = mode === "edit";
+    const newTasks = isEdit
+      ? tasks.map((task, i) => (i === selected ? { ...task, label: inputValue } : task))
+      : [...tasks, { label: inputValue, completed: false, level: 0 }];
+
+    set({
+      tasks: newTasks,
+      inputValue: "",
+      mode: "list",
+      message: t(isEdit ? "messageEdited" : "messageAdded", { task: inputValue }),
+      messageType: "info",
+    });
+    persist(set, get, newTasks);
   },
 
   toggleTask: () => {
     const { tasks, selected } = get();
-    if (tasks[selected]) {
-      // 使用任务树工具类切换任务状态
-      const newTasks = TaskTreeUtils.toggleTaskWithParentChildSync(tasks, selected);
-      
-      const task = newTasks[selected];
-      set({
-        tasks: newTasks,
-        message: t("messageToggled", { task: task.label }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
+    if (!tasks[selected]) return;
+
+    const newTasks = TaskTreeUtils.toggleTaskWithParentChildSync(tasks, selected);
+    set({
+      tasks: newTasks,
+      message: t("messageToggled", { task: newTasks[selected].label }),
+      messageType: "info",
+    });
+    persist(set, get, newTasks);
   },
 
   deleteTask: () => {
     const { tasks, selected } = get();
-    if (tasks[selected]) {
-      const taskToDelete = tasks[selected];
-      
-      // 使用任务树工具类删除任务及其子任务
-      const newTasks = TaskTreeUtils.deleteTaskWithChildren(tasks, selected);
-      
-      const newSelected =
-        selected >= newTasks.length && newTasks.length > 0
-          ? newTasks.length - 1
-          : selected;
+    if (!tasks[selected]) return;
 
-      set({
-        tasks: newTasks,
-        selected: newSelected,
-        message: t("messageDeleted", { task: taskToDelete.label }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
-  },
+    const taskToDelete = tasks[selected];
+    const newTasks = TaskTreeUtils.deleteTaskWithChildren(tasks, selected);
+    const newSelected =
+      selected >= newTasks.length && newTasks.length > 0 ? newTasks.length - 1 : selected;
 
-  editTask: (newLabel: string) => {
-    const { tasks, selected } = get();
-    if (tasks[selected] && newLabel) {
-      const newTasks = tasks.map((task, i) =>
-        i === selected ? { ...task, label: newLabel } : task
-      );
-      set({
-        tasks: newTasks,
-        message: t("messageEdited", { task: newLabel }),
-      });
-      writeTasks(newTasks, get().filePath);
-    }
+    set({
+      tasks: newTasks,
+      selected: newSelected,
+      message: t("messageDeleted", { task: taskToDelete.label }),
+      messageType: "info",
+    });
+    persist(set, get, newTasks);
   },
 
   promoteTask: () => {
-    const { tasks, selected, filePath } = get();
-    if (!TaskTreeUtils.canPromoteTask(tasks, selected)) {
-      set({ message: t("messageCannotPromote") });
+    const { tasks, selected } = get();
+    if (!tasks[selected] || !TaskTreeUtils.canPromoteTask(tasks, selected)) {
+      set({ message: t("messageCannotPromote"), messageType: "info" });
       return;
     }
 
-    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, 'up');
+    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, "up");
     const newTasks = TaskTreeUtils.adjustTaskLevel(tasks, selected, newLevel);
-    
-    set({
-      tasks: newTasks,
-      message: t("messageTaskPromoted"),
-    });
-    writeTasks(newTasks, filePath);
+
+    set({ tasks: newTasks, message: t("messageTaskPromoted"), messageType: "info" });
+    persist(set, get, newTasks);
   },
 
   demoteTask: () => {
-    const { tasks, selected, filePath } = get();
-    if (!TaskTreeUtils.canDemoteTask(tasks, selected)) {
-      set({ message: t("messageCannotDemote") });
+    const { tasks, selected } = get();
+    if (!tasks[selected] || !TaskTreeUtils.canDemoteTask(tasks, selected)) {
+      set({ message: t("messageCannotDemote"), messageType: "info" });
       return;
     }
 
-    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, 'down');
+    const newLevel = TaskTreeUtils.calculateNewTaskLevel(tasks, selected, "down");
     const newTasks = TaskTreeUtils.adjustTaskLevel(tasks, selected, newLevel);
-    
-    set({
-      tasks: newTasks,
-      message: t("messageTaskDemoted"),
-    });
-    writeTasks(newTasks, filePath);
+
+    set({ tasks: newTasks, message: t("messageTaskDemoted"), messageType: "info" });
+    persist(set, get, newTasks);
   },
 }));

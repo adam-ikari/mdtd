@@ -79,26 +79,29 @@ Tasks are stored in standard Markdown checkbox format:
 2. Install dependencies:
 
    ```bash
-   npm install
-   # or
-   bun install
+   yarn install
    ```
 
 3. Build the project:
 
    ```bash
-   npm run build
-   # or
-   bun run build
+   yarn build
    ```
 
 4. Run the app:
 
    ```bash
-   npm start
-   # or for development with hot reload
-   bun run dev
+   yarn start
    ```
+
+5. Run the checks:
+
+   ```bash
+   yarn typecheck
+   yarn test
+   ```
+
+   `npm test` uses Node's built-in test runner with TypeScript type stripping, so it needs Node 22.18 or newer.
 
 ## Contributing
 

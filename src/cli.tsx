@@ -24,9 +24,6 @@ const cli = meow(
         default: "en",
       },
     },
-    input: {
-      default: ["todo.md"],
-    },
   }
 );
 
@@ -34,11 +31,14 @@ function Main() {
   const { init } = useTaskStore();
 
   useEffect(() => {
-    init(cli.flags.lang, cli.input[0]);
+    init(cli.flags.lang, cli.input[0] ?? "todo.md");
     process.stdout.write("\x1b[?1049h");
-    process.on("exit", () => {
-      process.stdout.write("\x1b[?1049l");
-    });
+
+    const leaveAlternateScreen = () => process.stdout.write("\x1b[?1049l");
+    process.on("exit", leaveAlternateScreen);
+    return () => {
+      process.off("exit", leaveAlternateScreen);
+    };
   }, [init]);
 
   return <App />;

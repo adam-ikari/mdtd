@@ -1,7 +1,6 @@
 import React from "react";
 import { Text, Box, Newline, useInput, useApp } from "ink";
 import { useTaskStore } from "@/store/taskStore.ts";
-import { Task, writeTasks } from "@/services/fileManager.ts";
 import InputBox from "@/components/InputBox.tsx";
 import { t } from "@/services/i18n.ts";
 
@@ -10,6 +9,7 @@ export default function App() {
   const {
     mode,
     message,
+    messageType,
     tasks,
     selected,
     inputValue,
@@ -30,8 +30,16 @@ export default function App() {
   useInput((input, key) => {
     if (message) clearMessage();
 
+    if (mode === "error") {
+      if (input === "q" || input === "Q") exit();
+      return;
+    }
+
     if (mode === "add" || mode === "edit") {
-      if (key.return) {
+      if (key.escape) {
+        setInputValue("");
+        setMode("list");
+      } else if (key.return) {
         addTask();
       } else if (key.backspace || key.delete) {
         setInputValue(inputValue.slice(0, -1));
@@ -113,7 +121,7 @@ export default function App() {
       {tasks.length === 0 && mode === "list" ? (
         <Text color="gray" italic>{t("noTasks")}</Text>
       ) : (
-        tasks.map((task: Task & { level?: number }, index: number) => (
+        tasks.map((task, index) => (
           <Box key={index} marginLeft={task.level || 0}>
             <Text color={selected === index ? "cyan" : task.completed ? "gray" : "white"}>
               {selected === index ? "▶ " : "  "}
@@ -142,7 +150,7 @@ export default function App() {
 
       {message && (
         <Box marginTop={1}>
-          <Text color="green">{message}</Text>
+          <Text color={messageType === "error" ? "red" : "green"}>{message}</Text>
         </Box>
       )}
 

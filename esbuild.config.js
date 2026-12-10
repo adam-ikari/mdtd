@@ -33,7 +33,6 @@ const config = {
   external: ['react', 'ink', 'zustand', 'chalk', 'meow'],
   plugins: [babelPlugin],
   minify: process.env.NODE_ENV === 'production',
-  mangleProps: process.env.NODE_ENV === 'production' ? /^_/ : undefined,
   minifyIdentifiers: process.env.NODE_ENV === 'production',
   minifySyntax: process.env.NODE_ENV === 'production',
   minifyWhitespace: process.env.NODE_ENV === 'production',

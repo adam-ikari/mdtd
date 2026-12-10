@@ -1,8 +1,6 @@
-import { Task } from "./fileManager";
+import type { Task } from "./fileManager.ts";
 
-export interface TaskWithLevel extends Task {
-  level: number;
-}
+export type TaskWithLevel = Task;
 
 /**
  * 任务树操作工具类
@@ -137,31 +135,112 @@ export class TaskTreeUtils {
   }
 
   /**
-   * 移动任务及其所有子任务到新位置
+   * 获取任务块的结束索引（包含所有嵌套子任务）
+   * @param tasks 任务列表
+   * @param taskIndex 任务索引
+   * @returns 该任务及其所有子任务的最后一个索引
+   */
+  static getTaskBlockEnd(tasks: TaskWithLevel[], taskIndex: number): number {
+    const level = tasks[taskIndex].level;
+    let end = taskIndex;
+    while (end + 1 < tasks.length && tasks[end + 1].level > level) {
+      end++;
+    }
+    return end;
+  }
+
+  /**
+   * 获取前一个同级任务索引
+   * @param tasks 任务列表
+   * @param taskIndex 任务索引
+   * @returns 前一个同级任务索引，没有则返回-1
+   */
+  static getPreviousSiblingIndex(tasks: TaskWithLevel[], taskIndex: number): number {
+    const level = tasks[taskIndex].level;
+    for (let i = taskIndex - 1; i >= 0; i--) {
+      if (tasks[i].level < level) {
+        return -1;
+      }
+      if (tasks[i].level === level) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * 获取后一个同级任务索引
+   * @param tasks 任务列表
+   * @param taskIndex 任务索引
+   * @returns 后一个同级任务索引，没有则返回-1
+   */
+  static getNextSiblingIndex(tasks: TaskWithLevel[], taskIndex: number): number {
+    const level = tasks[taskIndex].level;
+    for (let i = taskIndex + 1; i < tasks.length; i++) {
+      if (tasks[i].level < level) {
+        return -1;
+      }
+      if (tasks[i].level === level) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * 移动任务块到新位置
    * @param tasks 任务列表
    * @param taskIndex 要移动的任务索引
-   * @param targetIndex 目标位置索引
+   * @param targetIndex 目标位置索引（在移除任务块之后的列表中计算）
    * @returns 移动后的任务列表
    */
   static moveTaskWithChildren(tasks: TaskWithLevel[], taskIndex: number, targetIndex: number): TaskWithLevel[] {
-    // 获取要移动的任务及其子任务
-    const childIndices = this.getChildTaskIndices(tasks, taskIndex);
-    const tasksToMove = [taskIndex, ...childIndices].map(index => tasks[index]);
-    
-    // 从原列表中移除这些任务
-    const remainingTasks = tasks.filter((_, index) => !tasksToMove.includes(tasks[index]));
-    
-    // 计算在剩余任务中的新位置
-    const adjustedTargetIndex = Math.min(targetIndex, remainingTasks.length);
-    
-    // 在新位置插入任务
-    const newTasks = [
+    const blockEnd = this.getTaskBlockEnd(tasks, taskIndex);
+    const block = tasks.slice(taskIndex, blockEnd + 1);
+    const remainingTasks = [...tasks.slice(0, taskIndex), ...tasks.slice(blockEnd + 1)];
+    const adjustedTargetIndex = Math.max(0, Math.min(targetIndex, remainingTasks.length));
+
+    return [
       ...remainingTasks.slice(0, adjustedTargetIndex),
-      ...tasksToMove,
+      ...block,
       ...remainingTasks.slice(adjustedTargetIndex)
     ];
-    
-    return newTasks;
+  }
+
+  /**
+   * 在同级任务之间上移或下移任务块
+   * @param tasks 任务列表
+   * @param taskIndex 任务索引
+   * @param direction 方向：'up'为上移，'down'为下移
+   * @returns 移动后的任务列表与新选中索引，无法移动时返回 null
+   */
+  static moveTask(
+    tasks: TaskWithLevel[],
+    taskIndex: number,
+    direction: 'up' | 'down'
+  ): { tasks: TaskWithLevel[]; selected: number } | null {
+    if (direction === 'up') {
+      const previousSibling = this.getPreviousSiblingIndex(tasks, taskIndex);
+      if (previousSibling === -1) {
+        return null;
+      }
+      return {
+        tasks: this.moveTaskWithChildren(tasks, taskIndex, previousSibling),
+        selected: previousSibling
+      };
+    }
+
+    const nextSibling = this.getNextSiblingIndex(tasks, taskIndex);
+    if (nextSibling === -1) {
+      return null;
+    }
+
+    const blockLength = this.getTaskBlockEnd(tasks, taskIndex) - taskIndex + 1;
+    const targetIndex = this.getTaskBlockEnd(tasks, nextSibling) + 1 - blockLength;
+    return {
+      tasks: this.moveTaskWithChildren(tasks, taskIndex, targetIndex),
+      selected: targetIndex
+    };
   }
 
   /**
@@ -188,7 +267,6 @@ export class TaskTreeUtils {
    * @returns 更新后的任务列表
    */
   static updateParentCompletedStatus(tasks: TaskWithLevel[], parentIndex: number): TaskWithLevel[] {
-    const parentLevel = tasks[parentIndex].level;
     const directChildIndices = this.getDirectChildTaskIndices(tasks, parentIndex);
     
     // 如果没有子任务，直接返回
@@ -272,39 +350,6 @@ export class TaskTreeUtils {
     newTasks = this.updateAllParentCompletedStatus(newTasks, taskIndex);
     
     return newTasks;
-  }
-
-  /**
-   * 检查是否可以将任务移动到目标位置
-   * @param tasks 任务列表
-   * @param taskIndex 要移动的任务索引
-   * @param targetIndex 目标位置索引
-   * @returns 是否可以移动
-   */
-  static canMoveTaskToPosition(tasks: TaskWithLevel[], taskIndex: number, targetIndex: number): boolean {
-    // 不能移动到自己的位置
-    if (taskIndex === targetIndex) {
-      return false;
-    }
-    
-    // 不能移动到自己的子任务位置
-    const childIndices = this.getChildTaskIndices(tasks, taskIndex);
-    if (childIndices.includes(targetIndex)) {
-      return false;
-    }
-    
-    // 不能将任务移动到其子任务内部
-    for (let i = taskIndex + 1; i < tasks.length; i++) {
-      if (tasks[i].level <= tasks[taskIndex].level) {
-        break;
-      }
-      
-      if (targetIndex >= taskIndex + 1 && targetIndex <= i) {
-        return false;
-      }
-    }
-    
-    return true;
   }
 
   /**
